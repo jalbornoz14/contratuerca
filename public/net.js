@@ -15,7 +15,7 @@ const Net = (() => {
   async function join(c) {
     code = c; own = false; epoch = 0; maxEp = 0; joinT = performance.now();
     try { room = await lobby.join('ct-' + c); own = true; } catch (e) { if (e && (e.code === 'not_permitted' || e.code === 'capability_removed')) room = lobby; else { code = null; throw e; } }
-    lobby.presence({ g: c }).catch(() => {}); joinT = performance.now();
+    lobby.presence({ g: own && !/^mesa\d+$/.test(c) ? null : c }).catch(() => {}); joinT = performance.now();
   }
   function leave() { if (!room) return; const r = room; room = null; code = null; epoch = 0; const z = { g: null, h: null, s: null, r: null, i: null, b: null, n: null }; if (own) { r.leave().catch(() => {}); lobby.presence({ g: null }).catch(() => {}); } else lobby.presence(z).catch(() => {}); }
   const peers = () => room ? room.peers().filter(p => p.kind === 'viewer' && (own || p.presence.g === code || p.sameTab)) : [];
@@ -27,6 +27,7 @@ const Net = (() => {
     const wait = Math.max(joinT + 1600, (seenAt.get(code) || 0) + 300); if (performance.now() < wait) return null;
     const alive = ps.filter(fresh).map(p => p.peer).sort(); const me = ps.find(p => p.sameTab); if (me && (alive[0] === me.peer || performance.now() > wait + 4000)) { epoch = maxEp + 1; return me; } return null;
   }
+  const claim = () => { epoch = maxEp + 1; };
   const yieldHost = () => { epoch = 0; send({ h: null, s: null, r: null }); };
-  return { start, connected, counts, here, quick, join, leave, peers, send, host, yieldHost, get state() { return state; }, get code() { return code; }, get epoch() { return epoch; } };
+  return { start, connected, counts, here, quick, join, leave, peers, send, host, claim, yieldHost, get state() { return state; }, get code() { return code; }, get epoch() { return epoch; } };
 })();

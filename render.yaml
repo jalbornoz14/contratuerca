@@ -1,0 +1,10 @@
+# Render lee este archivo para crear el servicio con un clic
+services:
+  - type: web
+    name: contratuerca
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
