@@ -78,6 +78,7 @@ svg.i{width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:2;stro
 #end table{width:100%;border-collapse:collapse}#end td,#end th{padding:6px 4px;text-align:right;font-variant-numeric:tabular-nums}#end th{font-size:14px;color:var(--mut)}#end td:first-child,#end th:first-child{text-align:left}#end .go{width:100%;margin-top:12px}#end tr.me{background:var(--yel)}
 #top #share{background:var(--yel);color:var(--ink)}
 #invite{position:fixed;right:12px;top:66px;width:min(94vw,330px);background:var(--paper);color:var(--ink);border-radius:16px;padding:16px;box-shadow:0 6px 0 var(--ink);pointer-events:auto;display:grid;gap:10px;z-index:3;max-height:calc(100% - 80px);overflow:auto}#invite h2{font-size:21px}#invite p{margin:0;font-size:15px;color:var(--mut)}#invite input{min-height:44px;width:100%;border:2px solid var(--ink);border-radius:10px;padding:0 10px;font-size:16px;background:#fff;-webkit-user-select:text;user-select:text}#invite .r{display:grid;grid-template-columns:1fr 1fr;gap:8px}#invite a.go{display:grid;place-items:center;text-decoration:none;color:#fff}#qr{justify-self:center;width:150px;height:150px}#qr svg{width:100%;height:100%;display:block}
+#perf{position:absolute;right:12px;bottom:8px;font-size:13px;text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums}.touch #perf{bottom:4px;right:50%;transform:translateX(50%)}.low .sl.now{animation:none;box-shadow:0 4px 0 var(--ink),0 0 0 5px var(--yel)}
 #wait{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--paper);color:var(--ink);padding:16px 24px;border-radius:12px}
 #keys{position:absolute;left:12px;bottom:14px;background:rgba(23,32,74,.8);border-radius:10px;padding:9px 13px;font-size:14px;line-height:1.5}.touch #keys{display:none}
 .stick{position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,253,246,.22);box-shadow:inset 0 0 0 3px rgba(255,253,246,.6);bottom:24px;display:none}.stick i{position:absolute;left:34px;top:34px;width:52px;height:52px;border-radius:50%;background:var(--paper)}.touch .stick{display:block}#sl{left:20px}#sr{right:20px}
@@ -85,7 +86,7 @@ svg.i{width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:2;stro
 @media(max-width:900px){#keys{display:none}}@media(max-width:600px){#rank{font-size:13px;min-width:0;padding:6px 9px;top:64px}#rank span{max-width:84px}#feed{top:64px;font-size:13px;max-width:52vw}#top{right:8px;gap:5px}#top button{padding:0 9px;font-size:14px}#time{left:8px;transform:none;padding:5px 12px;font-size:20px}}
 </style>
 <div id="hud" hidden>
-  <div id="rank"></div><div id="time" class="big"></div><div id="top"><button id="share">Invitar</button><button id="mute">Silenciar</button><button id="exit">Salir</button></div><div id="feed"></div>
+  <div id="rank"></div><div id="time" class="big"></div><div id="top"><button id="share">Invitar</button><button id="mute">Silenciar</button><button id="exit">Salir</button></div><div id="feed"></div><div id="perf"></div>
   <div id="ban" hidden><div class="big"></div><p></p></div>
   <div class="stick" id="sl"><i></i></div><div class="stick" id="sr"><i></i></div>
   <div id="dock"><div id="off" hidden></div><div id="slots"></div><div id="life"><i></i><b></b></div><div id="xp"><i></i></div></div>

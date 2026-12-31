@@ -2,7 +2,9 @@
 const View = (() => {
   const T = THREE, S = Sim, U = .05, X = x => (x - S.W / 2) * U, Z = y => (y - S.H / 2) * U, PI = Math.PI;
   let gl, cam, arena, garage, parts, stage, clock = 0, shake = 0, GW = 1, GH = 1;
-  const mats = {}, geos = {};
+  const mats = {}, geos = {}, suns = [];
+  // nivel: [resolución máxima, sombras, partículas]
+  const LV = [[.65, false, .4], [1, false, .7], [1.25, true, 1], [2, true, 1]]; let lv = 3;
   const M = (c, o = {}) => mats[c + JSON.stringify(o)] ||= new T.MeshPhongMaterial({ color: c, shininess: 38, specular: '#30343f', flatShading: true, ...o });
   const G = (k, ...a) => geos[k + a] ||= new T[k + 'BufferGeometry'](...a);
   const mesh = (p, g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = new T.Mesh(g, typeof m === 'string' ? M(m) : m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; o.receiveShadow = true; p.add(o); return o; };
@@ -12,8 +14,28 @@ const View = (() => {
   const DK = '#2a2d38', LT = '#f1ede2', MT = '#98a2b3', RD = '#ff4a2b', YL = '#ffc21a';
   const shade = (c, f) => '#' + new T.Color(c).multiplyScalar(f).getHexString();
 
+  /* Funde las piezas que se mueven juntas en una sola malla: mismo aspecto, muchas menos órdenes de dibujo */
+  const PH = { vertexColors: true, shininess: 38, specular: '#30343f', flatShading: true }, LIT = new T.MeshPhongMaterial(PH), LIT2 = new T.MeshPhongMaterial({ ...PH, side: T.DoubleSide }), GLOW = new T.MeshBasicMaterial({ vertexColors: true }), baked = new Map();
+  function bake(root, live, key, st = { i: 0 }) {
+    const has = o => live.has(o) || o.children.some(has), kind = m => Array.isArray(m) || m.map || m.transparent || !m.isMeshPhongMaterial ? null : m.emissive.getHex() ? GLOW : m.side === T.DoubleSide ? LIT2 : LIT, got = new Map(), drop = [], id = key && key + '#' + st.i++;
+    const take = (o, mx) => { o.updateMatrix(); const m = mx.clone().multiply(o.matrix); if (o.isMesh) { const k = kind(o.material); if (k) { if (!got.has(k)) got.set(k, []); got.get(k).push([o, m]); drop.push(o); } } for (const c of o.children) take(c, m); };
+    for (const c of [...root.children]) if (has(c)) bake(c, live, key, st); else take(c, new T.Matrix4());
+    let gs = id && baked.get(id);
+    if (!gs) {
+      gs = []; const nm = new T.Matrix3(), v = new T.Vector3(), c = new T.Color();
+      for (const [mat, L] of got) {
+        const pos = [], nor = [], col = [];
+        for (const [o, m] of L) { const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, I = g.index, n = I ? I.count : P.count; nm.getNormalMatrix(m); c.copy(o.material.color); if (mat === GLOW) c.multiplyScalar(.6).add(o.material.emissive); for (let i = 0; i < n; i++) { const k = I ? I.getX(i) : i; v.fromBufferAttribute(P, k).applyMatrix4(m); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z); col.push(Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b)); } }
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); gs.push([g, mat]);
+      }
+      if (id) { if (baked.size > 900) baked.clear(); baked.set(id, gs); }
+    }
+    for (const o of drop) o.parent.remove(o); for (const [g, m] of gs) mesh(root, g, m).castShadow = m !== GLOW; return root;
+  }
+
   /* ---------- Robots pieza a pieza ---------- */
-  function robot(b) {
+  function robot(b) { const g = assemble(b), u = g.userData; return bake(g, new Set([u.base, u.top, u.gun, u.saw, ...u.spin, ...u.fans, ...u.legs.map(l => l[0])].filter(Boolean)), u.key); }
+  function assemble(b) {
     const g = new T.Group(), col = S.COLS[b.p], c2 = shade(col, .72), base = grp(g), top = grp(g), u = { base, top, spin: [], legs: [], fans: [], key: JSON.stringify(b) }; g.userData = u;
     let y = 1.05;
     if (b.c === 0) {
@@ -76,8 +98,9 @@ const View = (() => {
     });
     const m = box(sc, w + 5, .3, h + 5, [M('#173a9f'), M('#173a9f'), new T.MeshPhongMaterial({ map: mt, shininess: 12, specular: '#1b2b66' }), M('#173a9f'), M('#173a9f'), M('#173a9f')], 0, -.15); m.castShadow = false;
   }
-  function lights(sc, s) { sc.add(new T.HemisphereLight('#ffffff', '#c9b6ad', .66)); const l = new T.DirectionalLight('#fff3df', .46); l.position.set(-32, 60, 30); l.castShadow = true; l.shadow.mapSize.set(2048, 2048); Object.assign(l.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 5, far: 170 }); l.shadow.bias = -.0006; l.shadow.normalBias = .05; sc.add(l); }
+  function lights(sc, s) { sc.add(new T.HemisphereLight('#ffffff', '#c9b6ad', .66)); const l = new T.DirectionalLight('#fff3df', .46); l.position.set(-32, 60, 30); l.castShadow = true; l.shadow.mapSize.set(2048, 2048); Object.assign(l.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 5, far: 170 }); l.shadow.bias = -.0006; l.shadow.normalBias = .05; sc.add(l); suns.push(l); }
   const lathe = (p, pts, n, m, x, y, z) => mesh(p, new T.LatheBufferGeometry(pts.map(q => new T.Vector2(...q)), n), m, x, y, z);
+  const still = g => { g.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); return g; };
   function props(sc) {
     const DS = o => M(o, { side: T.DoubleSide });
     for (const o of S.OBS) {
@@ -91,12 +114,13 @@ const View = (() => {
       if (o.k === 'caja') { const t = tex(512, 300, (c, a, b) => { c.fillStyle = RD; c.fillRect(0, 0, a, b); c.fillStyle = YL; c.beginPath(); c.moveTo(0, b); c.lineTo(a * .62, 0); c.lineTo(a, 0); c.lineTo(a, b); c.fill(); c.fillStyle = '#fff'; c.font = '400 58px "Dela Gothic One", Impact, sans-serif'; c.fillText('KIT', 26, 78); c.fillStyle = '#1b2350'; c.font = font(30); c.fillText('Robot 1:20', a - 190, b - 28); c.fillRect(290, 90, 110, 90); c.fillRect(320, 50, 50, 34); c.fillRect(270, 190, 50, 40); c.fillRect(370, 190, 50, 40); }); box(sc, w, 2.8, h, [M('#d63a1f'), M('#d63a1f'), new T.MeshPhongMaterial({ map: t }), M('#d63a1f'), M('#d63a1f'), M('#d63a1f')], x, 1.4, z); }
     }
     for (const [x, z, a, c] of [[-60, -22, .3, LT], [60, 18, 1.4, YL], [-12, -45, .1, '#ff8fc0'], [34, 44, -.2, LT], [-58, 26, .8, '#19c3a6']]) sprue(sc, x, z, a, c);
+    return sc;
   }
   function sprue(sc, x, z, a, c) { const g = grp(sc, x, .1, z); g.rotation.y = a; for (const q of [-4.5, 4.5]) { cyl(g, .22, .22, 16, 6, c, 0, 0, q, 0, 0, PI / 2); } for (const q of [-8, 0, 8]) cyl(g, .22, .22, 9, 6, c, q, 0, 0, PI / 2); box(g, 2.2, .4, 1.6, c, -5, 0, -2.4); cyl(g, 1, 1, .4, 12, c, -3.6, 0, 1.9); cyl(g, 1, 1, .4, 12, c, -6.1, 0, 1.9); box(g, 3.4, .4, .6, c, 4, 0, -2); mesh(g, G('Torus', .9, .25, 6, 12), c, 3, 0, 1.8, PI / 2); box(g, 1.2, .4, 1.8, c, 5.6, 0, 1.6); }
 
   /* ---------- Efectos ---------- */
   const NP = 520; let pm, pn = 0; const P = [], beams = [], rings = [], pj = new Map(), sm = [], dm = new Map(), wm = new Map(), em = new Map(), bots = new Map(), dummy = new T.Object3D(), tc = new T.Color();
-  const puff = (x, y, z, n, c, sp, l = .6, s = .3, up = 6) => { for (let i = 0; i < n; i++) { const a = Math.random() * 7, v = Math.random() * sp; P[pn = (pn + 1) % NP] = { x, y, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: Math.random() * up, l, m: l, s: s * (.5 + Math.random()), c: Array.isArray(c) ? c[i % c.length] : c }; } };
+  const puff = (x, y, z, n, c, sp, l = .6, s = .3, up = 6) => { n = Math.ceil(n * LV[lv][2]); for (let i = 0; i < n; i++) { const a = Math.random() * 7, v = Math.random() * sp; P[pn = (pn + 1) % NP] = { x, y, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: Math.random() * up, l, m: l, s: s * (.5 + Math.random()), c: Array.isArray(c) ? c[i % c.length] : c }; } };
   function ring(x, z, r, c, t = .4) { let o = rings.find(q => q.l <= 0); if (!o) { o = { m: new T.Mesh(G('Ring', .86, 1, 40), new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false })) }; o.m.rotation.x = -PI / 2; arena.add(o.m); rings.push(o); } o.m.material.color.set(c); o.m.position.set(x, .25, z); Object.assign(o, { l: t, t, r }); }
   function beam(x, z, x2, z2, c, t = .1, y = 1.7, w = .1, zig) { const n = zig ? 5 : 1; let px = x, pz = z; for (let i = 1; i <= n; i++) { const k = i / n, j = i < n ? 1.1 : 0, qx = x + (x2 - x) * k + (Math.random() - .5) * j, qz = z + (z2 - z) * k + (Math.random() - .5) * j; let o = beams.find(q => q.l <= 0); if (!o) { o = { m: new T.Mesh(G('Box', 1, 1, 1), new T.MeshBasicMaterial()) }; arena.add(o.m); beams.push(o); } const l = Math.hypot(qx - px, qz - pz); o.m.material.color.set(c); o.m.position.set((px + qx) / 2, y, (pz + qz) / 2); o.m.rotation.y = -Math.atan2(qz - pz, qx - px); o.m.scale.set(l, w, w); o.l = t; px = qx; pz = qz; } }
   const PK = [
@@ -135,21 +159,23 @@ const View = (() => {
     q.ghost = new T.Mesh(G('Icosahedron', 1.7, 1), tr('#ffffff', .5, { wireframe: true })); q.ghost.position.y = 1.4;
     q.dash = new T.Mesh(G('Cone', 1.6, 3.4, 10, 1, true), tr(YL, .55, { side: 2 })); q.dash.position.y = 1.2; q.dash.rotation.z = -PI / 2;
     q.me = new T.Mesh(G('Ring', 1.75, 2, 28), tr('#ffffff', .85, { side: 2 })); q.me.rotation.x = -PI / 2; q.me.position.y = .06;
+    q.blob = new T.Mesh(G('Circle', 1.7, 18), tr('#0b1a55', .38)); q.blob.rotation.x = -PI / 2; q.blob.position.y = .04;
     for (const k in q) { q[k].visible = false; g.add(q[k]); } g.userData = q; return g;
   };
 
   function sync(map, list, key, make) { const seen = new Set(); for (const o of list) { const k = key(o); seen.add(k); let m = map.get(k); if (!m) { m = make(o); map.set(k, m); arena.add(m); } m.userData.o = o; } for (const [k, m] of map) if (!seen.has(k)) { arena.remove(m); map.delete(k); m.userData.free?.(); } }
 
+  const keys = new WeakMap(), keyOf = b => { let k = keys.get(b); if (!k) keys.set(b, k = JSON.stringify(b)); return k; };
   function drawArena(w, me, dt, aim) {
     clock += dt; const mine = w.bots.find(b => b.n === me);
     const seen = new Set();
     for (const b of w.bots) {
-      if (!b.b) continue; seen.add(b.n); let q = bots.get(b.n); const key = JSON.stringify(b.b); if (q && q.r.userData.key !== key) { arena.remove(q.r, q.s); q = null; }
+      if (!b.b) continue; seen.add(b.n); let q = bots.get(b.n); const key = keyOf(b.b); if (q && q.r.userData.key !== key) { arena.remove(q.r, q.s); q = null; }
       if (!q) { q = { r: robot(b.b), s: stateMesh(), ba: 0 }; arena.add(q.r, q.s); bots.set(b.n, q); }
       const x = X(b.rx), z = Z(b.ry), sp = Math.hypot(b.vx, b.vy), s = q.s.userData, inv = b.inv > 0; q.r.visible = !(b.dead > 0) && !inv; q.s.visible = !(b.dead > 0);
       q.r.position.set(x, 0, z); q.s.position.set(x, 0, z); if (sp > 25) q.ba += S.angd(q.ba, Math.atan2(b.vy, b.vx)) * Math.min(1, dt * 10);
       q.r.userData.base.rotation.y = -q.ba; q.r.userData.top.rotation.y = -b.ra; animate(q.r, dt, sp, b.fire > 0); q.r.rotation.z = b.stun > 0 ? Math.sin(clock * 30) * .06 : 0;
-      for (const k of ['mir', 'root', 'up', 'rw', 'emp', 'jam', 'stun', 'sil', 'dash']) s[k].visible = b[k] > 0 && (!inv || b.n === me); s.me.visible = b.n === me; s.ghost.visible = inv && b.n === me;
+      for (const k of ['mir', 'root', 'up', 'rw', 'emp', 'jam', 'stun', 'sil', 'dash']) s[k].visible = b[k] > 0 && (!inv || b.n === me); s.me.visible = b.n === me; s.blob.visible = !LV[lv][1] && !inv; s.ghost.visible = inv && b.n === me;
       s.mir.rotation.y += dt * 2; s.rw.rotation.set(clock * 5, clock * 7, 0); s.emp.scale.setScalar(1 + (clock * 6 % 1) * 1.3); s.stun.rotation.y += dt * 6; s.sil.rotation.z += dt * 3; s.dash.rotation.y = -Math.atan2(b.vy, b.vx); s.ghost.rotation.y += dt * 2; if (b.jam > 0) for (const c of s.jam.children) c.position.set(Math.random() * 3 - 1.5, Math.random() * 3 + .3, Math.random() * 3 - 1.5);
       if (b.fire > 0 && b.b.a === 4 && !(b.jam > 0) && !(b.dead > 0)) for (let i = 0; i < 3; i++) { const a = b.ra + (Math.random() - .5) * .5, v = 14 + Math.random() * 10; P[pn = (pn + 1) % NP] = { x: x + Math.cos(a) * 1.7, y: 1.6, z: z + Math.sin(a) * 1.7, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: 1.5, l: .42, m: .42, s: .6, c: ['#ffd34a', '#ff7a2b', '#ff4a2b'][i], g: 0 }; }
       if (b.burn > 0 && Math.random() < .4) puff(x, 2, z, 1, '#ff7a2b', 2, .4, .4, 6);
@@ -165,7 +191,8 @@ const View = (() => {
     for (const m of em.values()) { const r = m.userData.o; m.position.set(X(r.x), 1, Z(r.y)); m.scale.set(r.r * U, r.r * U, 9); }
     while (sm.length < w.scrap.length) { const g = new T.Group(); cyl(g, .42, .42, .26, 6, YL); cyl(g, .2, .2, .28, 8, DK); arena.add(g); sm.push(g); }
     sm.forEach((m, i) => { const q = w.scrap[i]; m.visible = !!q; if (q) { m.position.set(X(q.x), .55 + Math.sin(clock * 3 + i) * .12, Z(q.y)); m.rotation.set(.5, clock * 2 + i, 0); m.scale.setScalar(q.v > 1 ? 1.9 : 1); } });
-    for (let i = 0; i < NP; i++) { const p = P[i]; if (!p || p.l <= 0) { dummy.scale.setScalar(0); dummy.position.set(0, -9, 0); } else { p.l -= dt; if (p.g !== 0) p.vy -= 24 * dt; p.x += p.vx * dt; p.y = Math.max(.1, p.y + p.vy * dt); p.z += p.vz * dt; dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(p.l * 9, p.l * 7, 0); dummy.scale.setScalar(p.s * Math.max(0, p.l / p.m)); pm.setColorAt(i, tc.set(p.c)); } dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix); } pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
+    let live = 0; for (let i = 0; i < NP; i++) { const p = P[i]; if (!p || p.l <= 0) continue; p.l -= dt; if (p.g !== 0) p.vy -= 24 * dt; p.x += p.vx * dt; p.y = Math.max(.1, p.y + p.vy * dt); p.z += p.vz * dt; dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(p.l * 9, p.l * 7, 0); dummy.scale.setScalar(p.s * Math.max(0, p.l / p.m)); dummy.updateMatrix(); pm.setMatrixAt(live, dummy.matrix); pm.setColorAt(live, tc.set(p.c)); live++; }
+    pm.count = live; pm.visible = live > 0; if (live) { pm.instanceMatrix.updateRange.count = live * 16; pm.instanceColor.updateRange.count = live * 3; pm.instanceMatrix.needsUpdate = pm.instanceColor.needsUpdate = true; }
     for (const o of beams) { o.l -= dt; o.m.visible = o.l > 0; } for (const o of rings) { o.l -= dt; o.m.visible = o.l > 0; const k = 1 - Math.max(0, o.l) / o.t; o.m.scale.setScalar(o.r * (.3 + .7 * k) + .01); o.m.material.opacity = 1 - k; }
     const asp = GW / GH, far = asp < .8 ? 1.35 : asp < 1.2 ? 1.12 : 1; let cx = 0, cz = 0; if (mine && isFinite(mine.rx)) { cx = X(mine.rx); cz = Z(mine.ry); if (aim && !(mine.dead > 0)) { cx += Math.cos(aim.a) * Math.min(aim.d, 400) * U * .16; cz += Math.sin(aim.a) * Math.min(aim.d, 400) * U * .16; } }
     cx = S.clamp(cx, -40, 40); cz = S.clamp(cz, -27, 29); drawArena.x = (drawArena.x ?? cx) + (cx - (drawArena.x ?? cx)) * Math.min(1, dt * 7); drawArena.z = (drawArena.z ?? cz) + (cz - (drawArena.z ?? cz)) * Math.min(1, dt * 7);
@@ -203,19 +230,20 @@ const View = (() => {
     cam.fov = 30; cam.position.set(0, 5.6 * c[0] + c[1] * .8, 13.5 * c[0]); cam.lookAt(0, 2.1 + c[1], 0); const k = GH / box.h; cam.setViewOffset(GW, GH, GW / 2 - (box.x + box.w / 2), GH / 2 - (box.y + box.h / 2), GW, GH); cam.fov = 2 * Math.atan(Math.tan(15 * PI / 180) * k) * 180 / PI; cam.updateProjectionMatrix(); gl.render(garage, cam);
   }
 
-  function init(cv) {
-    gl = new T.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' }); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.outputEncoding = T.LinearEncoding; cam = new T.PerspectiveCamera(38, 1, 1, 400);
-    arena = new T.Scene(); arena.background = new T.Color('#c98d52'); lights(arena, 62); table(arena, 100, 70); props(arena);
+  function init(cv, first = 3) {
+    lv = first;
+    gl = new T.WebGLRenderer({ canvas: cv, antialias: first > 1, powerPreference: 'high-performance' }); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.outputEncoding = T.LinearEncoding; cam = new T.PerspectiveCamera(38, 1, 1, 400);
+    arena = new T.Scene(); arena.background = new T.Color('#c98d52'); lights(arena, 62); table(arena, 100, 70); still(bake(props(grp(arena)), new Set()));
     pm = new T.InstancedMesh(G('Box', 1, 1, 1), new T.MeshBasicMaterial(), NP); pm.frustumCulled = false; for (let i = 0; i < NP; i++) pm.setColorAt(i, tc.set('#fff')); arena.add(pm);
     garage = new T.Scene(); garage.background = new T.Color('#f3c890'); garage.fog = new T.Fog('#f3c890', 26, 74); lights(garage, 26); table(garage, 60, 40, true); stage = grp(garage); cyl(stage, 2.9, 3.1, .7, 36, LT, 0, .35); cyl(stage, 2.6, 2.6, .34, 36, YL, 0, .85); for (let i = 0; i < 12; i++) { const a = i / 12 * PI * 2; cyl(stage, .1, .1, .1, 6, DK, Math.cos(a) * 2.75, .74, Math.sin(a) * 2.75); }
     sprue(garage, -13, -7, .5, YL); sprue(garage, 12, -10, -.4, RD); sprue(garage, -2, -19, .1, '#19c3a6'); const pc = grp(garage, -8, .7, 4.5); pc.rotation.y = .7; cyl(pc, .6, .6, 9, 6, '#19a58e', 0, 0, 0, 0, 0, PI / 2); cyl(pc, .15, .6, 1.6, 6, '#f0c795', 5.3, 0, 0, 0, 0, -PI / 2); for (const [x, z] of [[6, 3.4], [7.4, 2], [5, 5.2]]) { cyl(garage, .55, .55, .35, 6, MT, x, .2, z); cyl(garage, .27, .27, .37, 10, DK, x, .2, z); }
     let px = 0; cv.addEventListener('pointerdown', e => { gDrag = 1; px = e.clientX; }); addEventListener('pointermove', e => { if (gDrag) { gA += (e.clientX - px) * .01; px = e.clientX; } }); addEventListener('pointerup', () => { gDrag = 0; });
   }
-  let q = 1;
-  function size(w, h, k = q) { q = k; GW = w; GH = h; gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2) * q); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  const level = n => { lv = n; for (const l of suns) l.castShadow = LV[n][1]; };
+  function size(w, h) { GW = w; GH = h; const d = devicePixelRatio || 1; gl.setPixelRatio(lv ? Math.min(d, LV[lv][0]) : Math.min(d, 1) * LV[0][0]); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
   const v3 = new T.Vector3(), ray = new T.Raycaster(), pl = new T.Plane(new T.Vector3(0, 1, 0), -1.4), hit = new T.Vector3();
   const project = (x, y, h) => { v3.set(X(x), h, Z(y)).project(cam); return [(v3.x + 1) / 2 * GW, (1 - v3.y) / 2 * GH]; };
   const ground = (sx, sy) => { ray.setFromCamera({ x: sx / GW * 2 - 1, y: 1 - sy / GH * 2 }, cam); return ray.ray.intersectPlane(pl, hit) ? { x: hit.x / U + S.W / 2, y: hit.z / U + S.H / 2 } : null; };
   const clear = () => { for (const q of bots.values()) arena.remove(q.r, q.s); bots.clear(); for (const p of P) if (p) p.l = 0; drawArena.x = drawArena.z = undefined; };
-  return { init, size, guests, drawArena, drawGarage, onFx, project, ground, clear, quality: () => q };
+  return { init, size, guests, drawArena, drawGarage, onFx, project, ground, clear, level };
 })();
