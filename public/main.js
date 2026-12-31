@@ -43,11 +43,11 @@
   $('body').onclick = e => { const b = e.target.closest('[data-v],[data-h]'); if (b) choose(b); }; $('body').onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset.h !== undefined) { e.preventDefault(); choose(e.target); } };
   $('nick').oninput = $('dif').onchange = save; const nick = () => S.cleanName($('nick').value || 'Robot ' + pid.slice(0, 3)); const pid = Math.random().toString(36).slice(2, 8);
   function netUi() {
-    const ok = Net.connected(), c = Net.counts(), rooms = Object.entries(c).sort((a, b) => b[1] - a[1]); $('on').disabled = !ok; $('enter').disabled = !ok || !/^[a-z0-9]{2,12}$/.test($('code').value.trim().toLowerCase());
-    $('net').textContent = mode ? '' : Net.state === 'off' ? 'Sin conexión con el servidor. Contra robots funciona igual.' : !ok ? 'Conectando…' : rooms.length ? 'Salas abiertas: ' + rooms.slice(0, 4).map(([k, n]) => `${k} (${n})`).join(', ') + '.' : Net.here() > 1 ? `${Net.here()} personas en el taller. Todavía no hay partidas.` : 'En línea. Los puestos libres los ocupan robots.';
+    const ok = Net.connected(), c = Net.counts(), rooms = Object.entries(c).sort((a, b) => b[1] - a[1]); $('on').disabled = $('new').disabled = $('joinInv').disabled = !ok; $('enter').disabled = !ok || !/^[a-z0-9]{2,12}$/.test($('code').value.trim().toLowerCase());
+    $('net').textContent = mode ? '' : Net.state === 'off' ? 'Sin conexión con el servidor. Contra robots funciona igual.' : !ok ? 'Conectando…' : rooms.length ? 'Mesas públicas: ' + rooms.slice(0, 4).map(([k, n]) => `${k} (${n})`).join(', ') + '.' : Net.here() > 1 ? `${Net.here()} personas conectadas. Nadie en las mesas públicas.` : 'En línea. Los puestos libres los ocupan robots.';
   }
   $('code').oninput = netUi;
-  const fromHash = () => { const m = /^#sala-([a-z0-9]{2,12})$/.exec(location.hash); if (m && !mode) { $('code').value = m[1]; netUi(); } }; addEventListener('hashchange', fromHash);
+  const fromHash = () => { const m = /^#sala-([a-z0-9]{2,12})$/.exec(location.hash); if (m && !mode) { $('code').value = m[1]; $('joinInv').textContent = 'Entrar en la sala ' + m[1]; $('joinInv').hidden = false; $('play').classList.add('invited'); netUi(); } else if (!mode) { $('joinInv').hidden = true; $('play').classList.remove('invited'); } }; addEventListener('hashchange', fromHash);
 
   /* ---------- Entrada ---------- */
   const key = {}, inp = { q: 0, mx: 0, my: 0, a: 0, d: 200, f: 0, c: [0, 0, 0, 0], u: null }; let mouse = null, down = false, stL = null, stR = null;
@@ -73,13 +73,38 @@
   const packI = () => [inp.q, inp.mx, inp.my, inp.a, inp.d, inp.f, ...inp.c, ...(inp.u || [])];
   const unpackI = i => Array.isArray(i) ? { q: num(i[0], 0, 8099), mx: num(i[1], -1, 1), my: num(i[2], -1, 1), a: num(i[3], -7, 7), d: num(i[4], 0, 900, 200), f: i[5] ? 1 : 0, c: [6, 7, 8, 9].map(k => num(i[k], 0, 1000)), u: Number.isInteger(i[10]) && Number.isInteger(i[11]) ? [i[10], i[11]] : null } : null;
 
-  function begin(m) { mode = m; w = null; hosting = false; cl = null; seenFx.clear(); feedEl.textContent = ''; inp.u = null; View.clear(); $('garage').hidden = true; $('hud').hidden = false; $('dead').hidden = $('end').hidden = $('ban').hidden = true; document.activeElement?.blur(); lastSlots = lastOff = ''; }
+  function begin(m) { humans = null; $('invite').hidden = true; mode = m; w = null; hosting = false; cl = null; seenFx.clear(); feedEl.textContent = ''; inp.u = null; View.clear(); $('garage').hidden = true; $('hud').hidden = false; $('dead').hidden = $('end').hidden = $('ban').hidden = true; document.activeElement?.blur(); lastSlots = lastOff = ''; }
   function solo() { save(); begin('solo'); myId = 'yo'; hosting = true; w = S.mk(); w.dif = +$('dif').value; S.mkBot(w, myId, nick(), build); S.fill(w, 6); }
-  async function online(code) {
+  async function online(code, invite) {
     save(); begin('net'); $('wait').hidden = false; $('wait').textContent = 'Entrando en la sala ' + code + '…';
-    try { await Net.join(code); if (mode !== 'net') return Net.leave(); try { history.replaceState(null, '', '#sala-' + code); } catch {} Net.send({ n: nick(), b: build }); } catch { quit(); $('net').textContent = 'No se pudo entrar en la sala. Prueba otra vez en unos segundos.'; }
+    try { await Net.join(code); if (mode !== 'net') return Net.leave(); try { history.replaceState(null, '', '#sala-' + code); } catch {} Net.send({ n: nick(), b: build }); if (invite) openInvite(); } catch { quit(); $('net').textContent = 'No se pudo entrar en la sala. Prueba otra vez en unos segundos.'; }
   }
-  function quit() { Net.leave(); mode = null; w = null; hosting = false; $('hud').hidden = true; $('garage').hidden = false; $('wait').hidden = true; try { if (/^#sala-/.test(location.hash)) history.replaceState(null, '', '#taller'); } catch {} panel(); netUi(); }
+  function quit() { Net.leave(); mode = null; w = null; hosting = false; $('hud').hidden = true; $('garage').hidden = false; $('wait').hidden = $('invite').hidden = true; try { if (/^#sala-/.test(location.hash)) history.replaceState(null, '', '#taller'); } catch {} panel(); netUi(); fromHash(); }
+
+  /* ---------- Salas e invitaciones ---------- */
+  const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), v => 'abcdefghjkmnpqrstuvwxyz23456789'[v % 31]).join('');
+  const linkOf = c => location.origin + location.pathname + '#sala-' + c;
+  function openInvite() {
+    const c = Net.code; if (!c) return; const u = linkOf(c); $('invite').querySelector('h2').textContent = 'Sala ' + c; $('link').value = u; $('copy').textContent = 'Copiar enlace';
+    $('wa').href = 'https://wa.me/?text=' + encodeURIComponent('Únete a mi partida de Contratuerca: ' + u);
+    try { const q = qrcode(0, 'M'); q.addData(u); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); } catch { $('qr').hidden = true; }
+    $('invite').hidden = false; whoIn();
+  }
+  const whoIn = () => { if ($('invite').hidden || !w) return; const h = w.bots.filter(b => !b.ai).length; $('who').textContent = h > 1 ? `${h} de 8 jugadores en la sala.` : 'Envía el enlace. Aún estás tú solo.'; };
+  /* Abre al público una partida ya empezada contra robots, sin reiniciarla. */
+  let opening = false;
+  async function soloToRoom() {
+    if (opening) return; if (!Net.connected()) return feed('Sin conexión con el servidor'); opening = true; const world = w, code = newCode();
+    try {
+      await Net.join(code); if (mode !== 'solo' || w !== world) { if (!mode || mode === 'solo') Net.leave(); return; }
+      const p = Net.peers().find(p => p.sameTab), b = me(); b.id = myId = p.peer; Net.claim(); mode = 'net'; hosting = true; cl = null; try { history.replaceState(null, '', '#sala-' + code); } catch {} openInvite();
+    } catch { feed('No se pudo abrir la sala. Prueba otra vez.'); } finally { opening = false; }
+  }
+  $('share').onclick = () => { $('share').blur(); if (!$('invite').hidden) $('invite').hidden = true; else if (mode === 'solo') soloToRoom(); else openInvite(); };
+  $('closeInv').onclick = () => { $('invite').hidden = true; $('closeInv').blur(); }; addEventListener('keydown', e => { if (e.key === 'Escape') $('invite').hidden = true; });
+  $('link').onclick = () => $('link').select();
+  $('copy').onclick = async () => { let ok = false; try { await navigator.clipboard.writeText($('link').value); ok = true; } catch { $('link').select(); try { ok = document.execCommand('copy'); } catch {} } $('copy').textContent = ok ? 'Copiado' : 'Copia el enlace'; if (ok) { $('link').blur(); setTimeout(() => { $('copy').textContent = 'Copiar enlace'; }, 2000); } $('copy').blur(); };
+  $('new').onclick = () => online(newCode(), true); $('joinInv').onclick = () => $('enter').onclick();
   $('solo').onclick = solo; $('on').onclick = () => online(Net.quick()); $('enter').onclick = () => online($('code').value.trim().toLowerCase()); $('exit').onclick = quit; const mt = () => { $('mute').textContent = muted ? 'Con sonido' : 'Silenciar'; }; $('mute').onclick = () => { muted = !muted; mt(); save(); $('mute').blur(); }; mt();
 
   function hostTick(dt) {
@@ -158,8 +183,10 @@
   $('slots').onclick = e => { const b = e.target.closest('.sl'); if (b) use(+b.dataset.s); }; $('slots').onpointerdown = e => { if (e.pointerType === 'touch') { const b = e.target.closest('.sl'); if (b) { e.preventDefault(); use(+b.dataset.s); b.dataset.t = 1; } } }; $('slots').addEventListener('click', e => { const b = e.target.closest('.sl'); if (b && b.dataset.t) { delete b.dataset.t; e.stopImmediatePropagation(); } }, true);
   $('off').onclick = e => { const b = e.target.closest('button'); if (b) { pickUp(+b.dataset.i); b.blur(); } };
   $('chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; build = { ...build, h: toggle(build.h, +b.dataset.h, 3) }; save(); chipK = ''; hud(performance.now(), true); };
+  let humans = null; // avisa quién entra y quién sale
+  function arrivals() { const n = new Map(w.bots.filter(b => !b.ai && b.name).map(b => [b.id, b.name])); if (humans) { for (const [i, x] of n) if (!humans.has(i) && i !== myId && !humans.has('yo')) feed(`${x} entró en la sala`); for (const [i, x] of humans) if (!n.has(i) && i !== myId && i !== 'yo') feed(`${x} salió`); } humans = n; whoIn(); }
   function hud(now, force) {
-    if (!force && now - hudT < 80) return; hudT = now; if (!w) return; const m = me(), t = Math.max(0, Math.ceil(w.left));
+    if (!force && now - hudT < 80) return; hudT = now; if (!w) return; arrivals(); const m = me(), t = Math.max(0, Math.ceil(w.left));
     $('time').innerHTML = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}<small>${mode === 'net' ? 'Sala ' + esc(Net.code) : 'Contra robots'}</small>`;
     const rk = [...w.bots].filter(b => b.b).sort((a, b) => b.score - a.score); $('rank').innerHTML = rk.slice(0, innerWidth < 600 ? 4 : 8).map(b => `<div class="${b === m ? 'me' : ''}"><i style="background:${S.COLS[b.b.p]}"></i><span>${esc(b.name)}</span><b>${b.score}</b></div>`).join('');
     const ended = w.phase === 1; $('end').hidden = !ended; $('dock').hidden = ended || !m;

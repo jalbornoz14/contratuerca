@@ -31,10 +31,4 @@
   }
   open(); setInterval(() => { for (const R of rooms.values()) R.flush(); }, 30);
   window.claude = { use: async n => n === 'room' ? lobby.api : null };
-
-  // Invitar: crea una sala con código propio y copia el enlace
-  document.getElementById('copy').onclick = async e => {
-    const b = e.currentTarget, c = document.getElementById('code'); if (!/^[a-z0-9]{2,12}$/.test(c.value.trim().toLowerCase())) { c.value = Math.random().toString(36).slice(2, 7); c.dispatchEvent(new Event('input')); }
-    const u = location.origin + '/#sala-' + c.value.trim().toLowerCase(); try { await navigator.clipboard.writeText(u); b.textContent = 'Enlace copiado'; setTimeout(() => { b.textContent = 'Invitar'; }, 2000); } catch { prompt('Copia este enlace y envíalo a tus amigos:', u); }
-  };
 }
