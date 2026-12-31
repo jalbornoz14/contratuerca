@@ -7,12 +7,21 @@
   const saved = store.get('contratuerca') || {};
   let build = S.cleanBuild(saved.b || { c: 0, a: 0, e: [0, 3], h: [0, 6, 7], p: Math.floor(Math.random() * S.COLS.length) }), tab = 0, foc = build.h[0], mode = null, muted = !!saved.m, inRoom = false, ready8 = false, note = '', noteT = 0;
   $('nick').value = saved.n || ''; if (saved.d !== undefined) $('dif').value = saved.d;
-  const save = () => store.set('contratuerca', { b: build, n: $('nick').value, d: +$('dif').value, m: muted }), told = () => { if (inRoom) Net.send({ n: nick(), b: build, rd: ready8 }); };
+  const save = () => store.set('contratuerca', { b: build, n: $('nick').value, d: +$('dif').value, m: muted, g: gfx }), told = () => { if (inRoom) Net.send({ n: nick(), b: build, rd: ready8 }); else if (mode === 'net') Net.send({ n: nick(), b: build }); };
 
   /* ---------- Sonido ---------- */
   let ac = null; const snd = (f, f2, t, v = .08, ty = 'square', dl = 0) => { if (!ac || muted) return; const n = ac.currentTime + dl, o = ac.createOscillator(), g = ac.createGain(); o.type = ty; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), n + t); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.0008, n + t); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + t); };
   let nb = null; const noise = (t, v, fr) => { if (!ac || muted) return; if (!nb) { nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = ac.createBufferSource(), g = ac.createGain(), l = ac.createBiquadFilter(), n = ac.currentTime; s.buffer = nb; l.type = 'lowpass'; l.frequency.value = fr; g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.0008, n + t); s.connect(l).connect(g).connect(ac.destination); s.start(n, Math.random() * .4, t); };
   addEventListener('pointerdown', () => { try { ac ||= new (window.AudioContext || webkitAudioContext)(); ac.resume().catch(() => {}); } catch {} });
+
+  /* ---------- Gráficos: se ajustan solos a la computadora ---------- */
+  let gfx = saved.g === 'low' || saved.g === 'high' ? saved.g : 'auto', lvl = gfx === 'low' ? 0 : gfx === 'high' ? 3 : [0, 1, 2, 3].includes(store.get('ct-lvl')) ? store.get('ct-lvl') : 3, cap = 3, fps = 0, fN = 0, fT = 0, good = 0, prev = 0, dull = 0, skip = 1;
+  const setLvl = n => { lvl = n; View.level(n); resize(); document.body.classList.toggle('low', n < 2); store.set('ct-lvl', n); skip = 1; };
+  function gauge(now) { // cada 2 s de partida: baja un nivel si no llega a 48 fps, y lo recupera si va sobrado
+    if (!fT || now - fT > 6000) { fT = now; fN = 0; return; } fN++; if (now - fT < 2000) return; fps = Math.round(fN / (now - fT) * 1000); fT = now; fN = 0; if (gfx !== 'auto' || !mode || document.hidden) return; if (skip-- > 0) return; skip = 0;
+    if (fps < 48) { good = 0; if (lvl > 0 && dull < 2) { dull = prev && fps < prev * 1.06 ? dull + 1 : 0; prev = fps; cap = lvl - 1; setLvl(lvl - 1); } } else { prev = 0; if (fps >= 57 && lvl < cap && ++good > 8) { good = 0; setLvl(lvl + 1); } }
+  }
+  const GFX = [['auto', 'Automáticos', 'Se ajustan a tu computadora mientras juegas.'], ['low', 'Rápidos', 'Sin sombras y con menos resolución. Si te va lento, elige esto.'], ['high', 'Completos', 'Sombras y máxima nitidez.']];
 
   /* ---------- Taller ---------- */
   const TABS = ['Chasis', 'Arma', 'Equipo', 'Habilidades', 'Perfil'];
@@ -32,15 +41,16 @@
     $('panel').classList.toggle('perfil', tab === 4);
     $('tabs').innerHTML = TABS.map((t, i) => `<button role="tab" id="t${i}" aria-selected="${i === tab}">${t}</button>`).join('');
     const op = (L, on, ex) => L.map((o, i) => `<button class="op" data-v="${i}" aria-pressed="${on(i)}"><b>${o.n}</b><span>${o.d}</span><em>${ex(o)}</em></button>`).join('');
-    $('body').innerHTML = [() => op(S.CHASIS, i => i === build.c, o => 'Carga ' + o.cap), () => op(S.ARMAS, i => i === build.a, o => 'Peso ' + o.w), () => '<p>Dos piezas. Elegir otra cambia la más antigua.</p>' + op(S.EQUIPO, i => build.e.includes(i), o => 'Peso ' + o.w), wheel, () => '<p>Color de la carrocería. El nombre es el que verán los demás.</p><div id="pal">' + S.COLS.map((c, i) => `<button data-v="${i}" style="background:${c}" aria-pressed="${i === build.p}" aria-label="Color ${i + 1}"></button>`).join('') + '</div>'][tab]();
+    $('body').innerHTML = [() => op(S.CHASIS, i => i === build.c, o => 'Carga ' + o.cap), () => op(S.ARMAS, i => i === build.a, o => 'Peso ' + o.w), () => '<p>Dos piezas. Elegir otra cambia la más antigua.</p>' + op(S.EQUIPO, i => build.e.includes(i), o => 'Peso ' + o.w), wheel, () => '<p>Color de la carrocería. El nombre es el que verán los demás.</p><div id="pal">' + S.COLS.map((c, i) => `<button data-v="${i}" style="background:${c}" aria-pressed="${i === build.p}" aria-label="Color ${i + 1}"></button>`).join('') + '</div><p>Gráficos</p>' + GFX.map(([k, n, d]) => `<button class="op" data-g="${k}" aria-pressed="${k === gfx}"><b>${n}</b><span>${d}</span></button>`).join('')][tab]();
     spec();
   }
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { tab = +b.id[1]; panel(); $('body').scrollTop = 0; $('t' + tab).focus({ preventScroll: true }); } };
   const choose = el => {
+    if (el.dataset.g) { gfx = el.dataset.g; cap = 3; dull = prev = good = 0; setLvl(gfx === 'low' ? 0 : 3); save(); panel(); $('body').querySelector(`[data-g="${gfx}"]`).focus({ preventScroll: true }); return; }
     if (el.dataset.h !== undefined) { foc = +el.dataset.h; build = { ...build, h: toggle(build.h, foc, 3) }; } else { const v = +el.dataset.v; if (tab === 0) build = { ...build, c: v }; if (tab === 1) build = { ...build, a: v }; if (tab === 2) build = { ...build, e: toggle(build.e, v, 2) }; if (tab === 4) build = { ...build, p: v }; }
     const q = el.dataset.h !== undefined ? `[data-h="${el.dataset.h}"]` : `[data-v="${el.dataset.v}"]`; snd(320, 620, .09, .05); save(); told(); panel(); $('body').querySelector(q)?.focus({ preventScroll: true });
   };
-  $('body').onclick = e => { const b = e.target.closest('[data-v],[data-h]'); if (b) choose(b); }; $('body').onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset.h !== undefined) { e.preventDefault(); choose(e.target); } };
+  $('body').onclick = e => { const b = e.target.closest('[data-v],[data-h],[data-g]'); if (b) choose(b); }; $('body').onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset.h !== undefined) { e.preventDefault(); choose(e.target); } };
   $('nick').oninput = () => { save(); told(); }; $('dif').onchange = save; const nick = () => S.cleanName($('nick').value || 'Robot ' + pid.slice(0, 3)); const pid = Math.random().toString(36).slice(2, 8);
   function netUi() {
     const ok = Net.connected(), c = Net.counts(), rooms = Object.entries(c).sort((a, b) => b[1] - a[1]); $('on').disabled = $('new').disabled = $('joinInv').disabled = !ok; $('enter').disabled = !ok || !/^[a-z0-9]{2,12}$/.test($('code').value.trim().toLowerCase());
@@ -71,7 +81,6 @@
   const me = () => w && w.bots.find(b => b.id === myId);
   const num = (v, a, b, d = 0) => typeof v === 'number' && isFinite(v) ? S.clamp(v, a, b) : d;
   const packI = () => [inp.q, inp.mx, inp.my, inp.a, inp.d, inp.f, ...inp.c, ...(inp.u || [])];
-  const unpackI = i => Array.isArray(i) ? { q: num(i[0], 0, 8099), mx: num(i[1], -1, 1), my: num(i[2], -1, 1), a: num(i[3], -7, 7), d: num(i[4], 0, 900, 200), f: i[5] ? 1 : 0, c: [6, 7, 8, 9].map(k => num(i[k], 0, 1000)), u: Number.isInteger(i[10]) && Number.isInteger(i[11]) ? [i[10], i[11]] : null } : null;
 
   function begin(m) { humans = null; $('invite').hidden = true; mode = m; w = null; hosting = false; cl = null; seenFx.clear(); feedEl.textContent = ''; inp.u = null; View.clear(); $('garage').hidden = true; $('hud').hidden = false; $('dead').hidden = $('end').hidden = $('ban').hidden = true; document.activeElement?.blur(); lastSlots = lastOff = ''; }
   const say = t => { note = t; noteT = performance.now() + 7000; netUi(); };
@@ -85,7 +94,7 @@
 
   /* ---------- Sala de espera ---------- */
   let roomSig = '', goT = 0; const seats = () => Net.meta().bots === false ? 0 : 6;
-  function toRoom() { if (hosting) Net.yieldHost(); mode = null; w = null; hosting = false; cl = null; inRoom = true; ready8 = false; roomSig = ''; goT = 0; $('hud').hidden = $('invite').hidden = true; $('garage').hidden = false; document.body.classList.add('sala-on'); $('play').classList.add('sala'); $('room').hidden = false; Net.send({ i: null, n: nick(), b: build, rd: false }); panel(); roomUi(); }
+  function toRoom() { mode = null; w = null; hosting = false; cl = null; inRoom = true; ready8 = false; roomSig = ''; goT = 0; $('hud').hidden = $('invite').hidden = true; $('garage').hidden = false; document.body.classList.add('sala-on'); $('play').classList.add('sala'); $('room').hidden = false; Net.send({ n: nick(), b: build, rd: false }); panel(); roomUi(); }
   function offRoom() { inRoom = false; ready8 = false; $('body').inert = $('nick').disabled = false; document.body.classList.remove('sala-on'); $('play').classList.remove('sala', 'guest'); $('room').hidden = true; }
   function crew() { const o = Net.meta().owner; return Net.peers().map(p => ({ id: p.peer, me: p.sameTab, boss: p.peer === o, name: p.sameTab ? nick() : S.cleanName(p.presence.n), b: S.cleanBuild(p.sameTab ? build : p.presence.b), ok: p.peer === o || (p.sameTab ? ready8 : p.presence.rd === true) })).sort((a, b) => b.boss - a.boss || (a.id < b.id ? -1 : 1)).slice(0, 8); }
   function roomUi() {
@@ -98,11 +107,11 @@
     $('rmsg').textContent = !up ? 'Reconectando…' : boss ? left ? armed ? `Falta${left > 1 ? 'n' : ''} ${left} por estar listo${left > 1 ? 's' : ''}. Pulsa otra vez para empezar igual.` : `Esperando a ${left} jugador${left > 1 ? 'es' : ''}.` : c.length > 1 ? 'Todos están listos.' : 'Invita a tus amigos. Tú decides cuándo empezar.' : ready8 ? 'Esperando a que el creador empiece.' : 'Arma tu robot y pulsa Listo.';
     if (!$('invite').hidden) whoIn();
   }
-  $('rgo').onclick = () => { if (!Net.isOwner()) { ready8 = !ready8; told(); snd(ready8 ? 500 : 400, ready8 ? 900 : 260, .15, .07, 'triangle'); } else if (crew().some(p => !p.ok) && performance.now() > goT) { goT = performance.now() + 4000; setTimeout(() => { if (inRoom) roomUi(); }, 4050); } else Net.startGame(); roomUi(); };
+  $('rgo').onclick = () => { if (!Net.isOwner()) { ready8 = !ready8; told(); snd(ready8 ? 500 : 400, ready8 ? 900 : 260, .15, .07, 'triangle'); } else if (crew().some(p => !p.ok) && performance.now() > goT) { goT = performance.now() + 4000; setTimeout(() => { if (inRoom) roomUi(); }, 4050); } else Net.startGame(+$('dif').value); roomUi(); };
   $('fillbots').onchange = e => Net.bots(e.target.checked); $('rinv').onclick = () => { if ($('invite').hidden) openInvite(); else $('invite').hidden = true; }; $('rout').onclick = () => quit(); $('back').onclick = () => Net.stop();
   /* Cada aviso de la red pasa por aquí: el inicio y el regreso a la sala los manda el servidor. */
   function onNet() {
-    if (inRoom) { if (Net.meta().started) { offRoom(); Net.begin(); Net.send({ rd: null }); begin('net'); $('wait').hidden = false; $('wait').textContent = 'Empezando…'; } else roomUi(); }
+    if (inRoom) { if (Net.meta().started) { offRoom(); Net.send({ rd: null }); begin('net'); $('wait').hidden = false; $('wait').textContent = 'Empezando…'; } else roomUi(); }
     else if (mode === 'net') { if (Net.code && Net.meta().started === false && performance.now() - fresh8 > 3000) toRoom(); } else if (!mode) netUi();
   }
   function quit() { offRoom(); Net.leave(); mode = null; w = null; hosting = false; $('hud').hidden = true; $('garage').hidden = false; $('wait').hidden = $('invite').hidden = true; try { if (/^#sala-/.test(location.hash)) history.replaceState(null, '', '#taller'); } catch {} panel(); netUi(); fromHash(); }
@@ -123,7 +132,7 @@
     if (opening) return; if (!Net.connected()) return feed('Sin conexión con el servidor'); opening = true; const world = w, code = newCode();
     try {
       await Net.join(code); if (mode !== 'solo' || w !== world) { if (!mode || mode === 'solo') Net.leave(); return; }
-      const p = Net.peers().find(p => p.sameTab), b = me(); b.id = myId = p.peer; Net.startGame(); Net.claim(); fresh8 = performance.now(); mode = 'net'; hosting = true; cl = null; try { history.replaceState(null, '', '#sala-' + code); } catch {} openInvite();
+      const p = Net.peers().find(p => p.sameTab), b = me(); b.id = myId = p.peer; Net.send({ n: nick(), b: build }); Net.startGame(+$('dif').value, { s: S.enc(w), r: S.roster(w), f: w.fid }); fresh8 = performance.now(); mode = 'net'; hosting = false; cl = null; try { history.replaceState(null, '', '#sala-' + code); } catch {} openInvite();
     } catch { feed('No se pudo abrir la sala. Prueba otra vez.'); } finally { opening = false; }
   }
   $('share').onclick = () => { $('share').blur(); if (!$('invite').hidden) $('invite').hidden = true; else if (mode === 'solo') soloToRoom(); else openInvite(); };
@@ -135,11 +144,7 @@
 
   function hostTick(dt) {
     const ins = { [myId]: { ...inp, c: [...inp.c] } };
-    if (mode === 'net') {
-      const ps = Net.peers(), ids = new Set();
-      for (const p of ps) { ids.add(p.peer); if (!p.sameTab) { const i = unpackI(p.presence.i); if (i) ins[p.peer] = i; } let b = w.bots.find(b => b.id === p.peer); const nm = p.sameTab ? nick() : S.cleanName(p.presence.n), pb = p.sameTab ? build : p.presence.b; if (!b) { if (pb && w.bots.filter(b => !b.ai).length < 8) { S.mkBot(w, p.peer, nm, pb); S.fill(w, seats()); } } else { b.name = nm; sync(b, pb); } }
-      for (const b of [...w.bots]) if (!b.ai) { b.gone = ids.has(b.id) ? 0 : (b.gone || 0) + dt; if (b.gone > 3) { w.bots.splice(w.bots.indexOf(b), 1); S.fill(w, seats()); } }
-    } else sync(me(), build);
+    sync(me(), build);
     acc = Math.min(.25, acc + dt); while (acc >= 1 / 60) { S.step(w, 1 / 60, ins); acc -= 1 / 60; }
     for (const b of w.bots) { const l = Math.min(1, dt * 30); b.rx = b.rx === undefined || Math.hypot(b.x - b.rx, b.y - b.ry) > 260 ? b.x : b.rx + (b.x - b.rx) * l; b.ry = b.ry === undefined || Math.hypot(b.x - b.rx, b.y - b.ry) > 260 ? b.y : b.ry + (b.y - b.ry) * l; b.ra = b.a; }
   }
@@ -147,10 +152,11 @@
 
   /* Cliente: interpola a los demás y predice el movimiento propio. */
   function clientTick(dt, hp) {
-    const s = hp.presence.s; if (!cl) cl = { s: null, r: null, ro: {}, bots: new Map(), off: null, hist: [], P: null, proj: new Map(), sc: [] };
+    const s = hp.s; if (!cl) cl = { s: null, r: null, ro: {}, bots: new Map(), off: null, hist: [], P: null, proj: new Map(), sc: [] };
     const now = performance.now() / 1000;
     if (s && s !== cl.s) {
-      cl.s = s; const rk = JSON.stringify(hp.presence.r); if (rk !== cl.r) { cl.r = rk; cl.ro = S.unroster(hp.presence.r); } const d = S.dec(s);
+      cl.s = s; if (hp.r !== cl.r) { cl.r = hp.r; cl.ro = S.unroster(hp.r); } const d = S.dec(s);
+      if (d && cl.raw && d.t < cl.raw.t - 1) { cl.bots.clear(); cl.proj.clear(); cl.P = null; cl.off = null; } // el servidor se reinició
       if (d) {
         cl.raw = d; const of = now - d.t; cl.off = cl.off === null || Math.abs(of - cl.off) > 1 ? of : of < cl.off ? cl.off + (of - cl.off) * .3 : cl.off + (of - cl.off) * .03; w = w || S.mk(); const vb = [];
         for (const q of d.bots) { const ro = cl.ro[q.n]; if (!ro) continue; let b = cl.bots.get(q.n); if (!b || b.id !== ro.id) { b = { buf: [] }; cl.bots.set(q.n, b); } const kv = b.ra; Object.assign(b, q, ro); b.ra = kv ?? q.a; b.s = S.stats(ro.b, ro.ups); b.buf.push([d.t, q.x, q.y, q.a]); if (b.buf.length > 12) b.buf.shift(); vb.push(b); }
@@ -159,7 +165,7 @@
         const m = me(); if (m && cl.P) { const h = cl.hist.findIndex(q => q[0] === m.seq); if (h >= 0) { const ex = m.x - cl.hist[h][1], ey = m.y - cl.hist[h][2]; if (Math.hypot(ex, ey) > 220) { cl.P = null; cl.hist = []; } else { cl.P.x += ex * .35; cl.P.y += ey * .35; for (const q of cl.hist) { q[1] += ex * .35; q[2] += ey * .35; } cl.hist.splice(0, h); } } }
       }
     }
-    if (!w) return; const rt = now - cl.off - .1; w.left = Math.max(0, w.left - dt);
+    if (!w) return; const rt = now - cl.off - .11; w.left = Math.max(0, w.left - dt);
     for (const b of w.bots) {
       const B = b.buf; let i = B.length - 1; while (i > 0 && B[i][0] > rt) i--; const p = B[i], q = B[i + 1]; if (q && Math.hypot(q[1] - p[1], q[2] - p[2]) < 260) { const k = S.clamp((rt - p[0]) / (q[0] - p[0] || 1), 0, 1); b.rx = p[1] + (q[1] - p[1]) * k; b.ry = p[2] + (q[2] - p[2]) * k; b.ra = p[3] + S.angd(p[3], q[3]) * k; } else { const e = S.clamp(rt - p[0], 0, .12); b.rx = p[1] + b.vx * e; b.ry = p[2] + b.vy * e; b.ra = p[3]; }
       if (b.id === myId) {
@@ -177,11 +183,9 @@
     const dt = Math.min(.25, (now - lastT) / 1000 || 0); lastT = now; if (!mode) return dt;
     inp.q = (inp.q + 1) % 8100;
     if (mode === 'net') {
-      if (!Net.code) return dt; const h = Net.host(), mineP = Net.peers().find(p => p.sameTab); if (mineP) myId = mineP.peer;
-      if (h && h.sameTab) { if (!hosting) { hosting = true; const ok = cl && cl.raw && Object.keys(cl.ro).length; const last = Math.max(0, ...[...seenFx.keys()]); w = ok ? S.hydrate(cl.raw, cl.ro, last) : S.mk(); w.dif = +$('dif').value; cl = null; S.fill(w, seats()); } hostTick(dt); }
-      else { if (hosting) { hosting = false; Net.yieldHost(); w = null; cl = null; } if (h) clientTick(dt, h); }
-      if (now - sendT > 32) { sendT = now; const o = { i: packI(), n: nick(), b: build }; if (hosting) { o.h = Net.epoch; o.s = S.enc(w); o.r = S.roster(w); } Net.send(o); }
-      const m = me(); $('wait').hidden = !!m; if (!m) $('wait').textContent = h && w && w.bots.filter(b => !b.ai).length >= 8 ? 'La sala está llena. Sal y entra en otra.' : 'Entrando en la sala ' + Net.code + '…';
+      const h = Net.snap(), mineP = Net.peers().find(p => p.sameTab); if (mineP) myId = mineP.peer; if (h) clientTick(dt, h);
+      if (now - sendT > 32) { sendT = now; Net.input(packI()); }
+      const m = me(); $('wait').hidden = !!m; if (!m) $('wait').textContent = 'Entrando en la sala ' + Net.code + '…';
     } else hostTick(dt);
     if (w) for (const f of w.fx) { const k = f.i % 8100, p = seenFx.get(k); if (p !== undefined && now - p < 4000) { seenFx.set(k, now); continue; } seenFx.set(k, now); onFx(f); }
     if (seenFx.size > 400) for (const [k, t] of seenFx) if (now - t > 4000) seenFx.delete(k);
@@ -205,16 +209,17 @@
       else if (m && f.q === m.n) { banner(`${W.n} vence a tu ${L.n}`, why + (safe ? ' Tu antirrobo la salvó.' : ` ${nm(f.p)} te la ha robado.`), true); [440, 330, 220].forEach((q, i) => snd(q, q * .9, .2, .08, 'sawtooth', i * .08)); } else feed(`${nm(f.p)} robó ${L.n} a ${nm(f.q)}`);
     }
   }
+  const put = (el, h) => { if (el.__h !== h) { el.__h = h; el.innerHTML = h; } }; // no tocar la página si nada cambió
   let lastSlots = '', lastOff = '', hudT = 0, killer = null, chipK = '';
   $('slots').onclick = e => { const b = e.target.closest('.sl'); if (b) use(+b.dataset.s); }; $('slots').onpointerdown = e => { if (e.pointerType === 'touch') { const b = e.target.closest('.sl'); if (b) { e.preventDefault(); use(+b.dataset.s); b.dataset.t = 1; } } }; $('slots').addEventListener('click', e => { const b = e.target.closest('.sl'); if (b && b.dataset.t) { delete b.dataset.t; e.stopImmediatePropagation(); } }, true);
   $('off').onclick = e => { const b = e.target.closest('button'); if (b) { pickUp(+b.dataset.i); b.blur(); } };
-  $('chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; build = { ...build, h: toggle(build.h, +b.dataset.h, 3) }; save(); chipK = ''; hud(performance.now(), true); };
+  $('chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; build = { ...build, h: toggle(build.h, +b.dataset.h, 3) }; save(); told(); chipK = ''; hud(performance.now(), true); };
   let humans = null; // avisa quién entra y quién sale
   function arrivals() { const n = new Map(w.bots.filter(b => !b.ai && b.name).map(b => [b.id, b.name])); if (humans) { for (const [i, x] of n) if (!humans.has(i) && i !== myId && !humans.has('yo')) feed(`${x} entró en la sala`); for (const [i, x] of humans) if (!n.has(i) && i !== myId && i !== 'yo') feed(`${x} salió`); } humans = n; whoIn(); }
   function hud(now, force) {
-    if (!force && now - hudT < 80) return; hudT = now; if (!w) return; arrivals(); const m = me(), t = Math.max(0, Math.ceil(w.left));
-    $('time').innerHTML = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}<small>${mode === 'net' ? 'Sala ' + esc(Net.code) : 'Contra robots'}</small>`;
-    const rk = [...w.bots].filter(b => b.b).sort((a, b) => b.score - a.score); $('rank').innerHTML = rk.slice(0, innerWidth < 600 ? 4 : 8).map(b => `<div class="${b === m ? 'me' : ''}"><i style="background:${S.COLS[b.b.p]}"></i><span>${esc(b.name)}</span><b>${b.score}</b></div>`).join('');
+    if (!force && now - hudT < 100) return; hudT = now; if (!w) return; arrivals(); const m = me(), t = Math.max(0, Math.ceil(w.left));
+    put($('time'), `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}<small>${mode === 'net' ? 'Sala ' + esc(Net.code) : 'Contra robots'}</small>`); $('perf').textContent = fps ? `${fps} fps${mode === 'net' && Net.ping() ? `, ${Net.ping()} ms` : ''}` : '';
+    const rk = [...w.bots].filter(b => b.b).sort((a, b) => b.score - a.score); put($('rank'), rk.slice(0, innerWidth < 600 ? 4 : 8).map(b => `<div class="${b === m ? 'me' : ''}"><i style="background:${S.COLS[b.b.p]}"></i><span>${esc(b.name)}</span><b>${b.score}</b></div>`).join(''));
     const ended = w.phase === 1; $('end').hidden = !ended; $('dock').hidden = ended || !m;
     $('back').hidden = !(ended && mode === 'net' && !/^mesa\d+$/.test(Net.code) && Net.isOwner());
     if (ended) { $('end').querySelector('h2').textContent = rk[0] === m ? 'Ganaste la mesa' : `Gana ${rk[0]?.name || ''}`; $('end').querySelector('p').textContent = `Siguiente ronda en ${t} s. Las mejoras se reinician.`; $('end').querySelector('table').innerHTML = '<tr><th>Robot</th><th>Contras</th><th>Bajas</th><th>Puntos</th></tr>' + rk.map(b => `<tr class="${b === m ? 'me' : ''}"><td>${esc(b.name)}</td><td>${b.contras}</td><td>${b.kills}</td><td>${b.score}</td></tr>`).join(''); }
@@ -238,18 +243,18 @@
   }
 
   /* ---------- Bucle ---------- */
-  let ready = false, slow = 0, nT = 0;
-  function resize() { VW = innerWidth; VH = innerHeight; DP = Math.min(2, devicePixelRatio || 1); ov.width = VW * DP; ov.height = VH * DP; if (ready) View.size(VW, VH); } addEventListener('resize', resize);
+  let ready = false, nT = 0;
+  function resize() { VW = innerWidth; VH = innerHeight; DP = Math.min(lvl > 1 ? 1.5 : 1, devicePixelRatio || 1); ov.width = VW * DP; ov.height = VH * DP; if (ready) View.size(VW, VH); } addEventListener('resize', resize);
   function frame(now) {
-    requestAnimationFrame(frame); const b0 = me(); if (mode) readInput(b0); const dt = tick(now) || 0, vd = Math.min(.05, dt); if (!ready) return;
-    if (mode) { gl.style.cursor = 'none'; if (w) { View.drawArena(w, me()?.n ?? -1, vd, inp); hud(now); } overlay(vd); if (dt > .034) slow++; else slow = Math.max(0, slow - 1); if (slow > 90 && View.quality() > .5) { slow = 0; View.size(VW, VH, View.quality() - .25); } }
+    requestAnimationFrame(frame); gauge(now); const b0 = me(); if (mode) readInput(b0); const dt = tick(now) || 0, vd = Math.min(.05, dt); if (!ready) return;
+    if (mode) { gl.style.cursor = 'none'; if (w) { View.drawArena(w, me()?.n ?? -1, vd, inp); hud(now); } overlay(vd); }
     else { gl.style.cursor = 'grab'; cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, ov.width, ov.height); const p = $('panel').getBoundingClientRect(), side = p.x > 40; View.drawGarage(build, vd, side ? { x: 0, y: 70, w: p.x, h: VH - 150 } : { x: 0, y: 16, w: VW, h: Math.max(120, p.y - 40) }, inRoom ? crew().filter(q => !q.me) : null); if (inRoom) { cx.setTransform(DP, 0, 0, DP, 0, 0); cx.textAlign = 'center'; cx.lineJoin = 'round'; cx.font = '700 15px Barlow, sans-serif'; for (const q of View.guests()) {  cx.strokeStyle = '#17204a'; cx.lineWidth = 4; const t = q.name + (q.ok ? ', listo' : ''); cx.strokeText(t, q.x, q.y); cx.fillStyle = q.ok ? '#ffc21a' : '#fff'; cx.fillText(t, q.x, q.y); } }
       if (now - nT > 1000) { nT = now; onNet(); } }
   }
   // Si la pestaña queda oculta, un Worker mantiene viva la simulación para los demás
   try { const wk = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)'], { type: 'text/javascript' }))); wk.onmessage = () => { if (document.hidden && mode === 'net') { inp.mx = inp.my = inp.f = 0; tick(performance.now()); } }; } catch {}
   panel(); netUi(); resize(); fromHash(); Net.start(onNet);
-  const boot = () => { try { View.init(gl); ready = true; resize(); } catch (e) { $('net').textContent = 'Este navegador no puede mostrar gráficos 3D (WebGL). Prueba con otro.'; $('solo').disabled = true; } requestAnimationFrame(frame); };
+  const boot = () => { try { View.init(gl, lvl); ready = true; setLvl(lvl); resize(); } catch (e) { $('net').textContent = 'Este navegador no puede mostrar gráficos 3D (WebGL). Prueba con otro.'; $('solo').disabled = true; } requestAnimationFrame(frame); };
   Promise.race([document.fonts ? document.fonts.load('400 40px "Dela Gothic One"').catch(() => {}) : 0, new Promise(r => setTimeout(r, 1500))]).then(boot);
   window.__ct = { get w() { return w; }, get hosting() { return hosting; }, me, inp };
 }

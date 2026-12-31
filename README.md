@@ -28,9 +28,16 @@ Abre http://localhost:3000. Para amigos en tu mismo wifi, abre tú también http
 
 Quien abre el enlace pulsa «Entrar en la sala». Se puede entrar con la partida empezada.
 
+## Si va lento
+
+Abajo a la derecha se ven dos números durante la partida:
+
+- **fps**: si baja de 40, es la computadora. En Perfil, elige gráficos «Rápidos», cierra pestañas y comprueba que el navegador tenga activada la aceleración por hardware.
+- **ms**: retraso con el servidor. Si pasa de 200, es la conexión o la región del servidor (`region` en `render.yaml`).
+
 ## Archivos
 
-- `server.js`: sirve el juego y reenvía mensajes.
+- `server.js`: sirve el juego, lleva las salas y simula cada partida con las reglas de `public/sim.js`.
 - `public/sim.js`: reglas, armas, habilidades y robots controlados por el juego.
 - `public/net.js` y `public/room-ws.js`: salas y conexión.
 - `public/render.js`: gráficos 3D.
