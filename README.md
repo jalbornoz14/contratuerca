@@ -21,7 +21,8 @@ Abre http://localhost:3000. Para amigos en tu mismo wifi, abre tú también http
 
 ## Jugar con amigos
 
-- **Crear sala e invitar:** abre una sala privada y muestra enlace, WhatsApp y código QR.
+- **Crear sala e invitar:** abre una sala de espera privada de hasta 8 jugadores y muestra enlace, WhatsApp y código QR. Cada invitado arma su robot y pulsa «Listo»; solo quien creó la sala ve «Empezar partida». Al terminar una ronda, puede llevar a todos de vuelta a la sala.
+- Si quien creó la sala se va, el mando pasa a quien lleva más tiempo dentro.
 - **Invitar**, durante la partida: vuelve a mostrar el enlace. Si estabas jugando contra robots, convierte esa partida en una sala sin reiniciarla.
 - **Partida rápida:** entra en una mesa pública.
 

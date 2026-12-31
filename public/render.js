@@ -174,11 +174,19 @@ const View = (() => {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let gR = null, gA = -1.15, gDrag = 0;
-  function drawGarage(b, dt, box) {
+  /* Compañeros de sala alrededor de tu robot */
+  const crowd = new Map(), SPOT = [[-5.6, -3.4], [5.6, -3.4], [-3.4, -8.5], [3.4, -8.5], [-8.6, -9], [8.6, -9], [0, -12]];
+  function others(L, dt) {
+    const seen = new Set(); for (const p of L.slice(0, 7)) { seen.add(p.id); const key = JSON.stringify(p.b); let q = crowd.get(p.id); if (q && q.g.userData.key !== key) { garage.remove(q.g); q.g = null; } if (!q) { const used = [...crowd.values()].map(o => o.s); q = { s: SPOT.findIndex((_, i) => !used.includes(i)) }; if (q.s < 0) q.s = 0; crowd.set(p.id, q); } if (!q.g) { q.g = robot(p.b); garage.add(q.g); } const [x, z] = SPOT[q.s]; q.p = p; q.g.position.set(x, p.ok && !calm ? Math.abs(Math.sin(clock * 4 + q.s)) * .35 : 0, z); q.g.rotation.y = -PI / 2 + x * .06; animate(q.g, dt, 10, false); }
+    for (const [k, q] of crowd) if (!seen.has(k)) { garage.remove(q.g); crowd.delete(k); }
+  }
+  const guests = () => [...crowd.values()].map(q => { v3.set(q.g.position.x, 4.1, q.g.position.z).project(cam); return { name: q.p.name, ok: q.p.ok, x: (v3.x + 1) / 2 * GW, y: (1 - v3.y) / 2 * GH }; });
+  function drawGarage(b, dt, box, crew = []) {
+    others(crew, dt);
     clock += dt; const key = JSON.stringify(b); if (!gR || gR.userData.key !== key) { if (gR) stage.remove(gR); gR = robot(b); gR.position.y = 1.02; stage.add(gR); drawGarage.pop = 1; }
     if (!gDrag && !calm) gA += dt * .22; drawGarage.pop = Math.max(0, (drawGarage.pop || 0) - dt * 4); const p = 1 + Math.sin(drawGarage.pop * PI) * .09; gR.scale.set(p, 2 - p, p); stage.rotation.y = gA; animate(gR, dt, 26, false);
     // centra el robot en el hueco que deja el panel
-    cam.fov = 30; const s = Math.max(1, .95 / (box.w / box.h)); cam.position.set(0, 5.6 * s, 13.5 * s); cam.lookAt(0, 2.1, 0); const k = GH / box.h; cam.setViewOffset(GW, GH, GW / 2 - (box.x + box.w / 2), GH / 2 - (box.y + box.h / 2), GW, GH); cam.fov = 2 * Math.atan(Math.tan(15 * PI / 180) * k) * 180 / PI; cam.updateProjectionMatrix(); gl.render(garage, cam);
+    cam.fov = 30; const want = crew.length ? Math.max(1.2, 1.6 / (box.w / box.h)) : Math.max(1, .95 / (box.w / box.h)); drawGarage.s = (drawGarage.s || want) + (want - (drawGarage.s || want)) * Math.min(1, dt * 4); const s = drawGarage.s; cam.position.set(0, 5.6 * s, 13.5 * s); cam.lookAt(0, 2.1, 0); const k = GH / box.h; cam.setViewOffset(GW, GH, GW / 2 - (box.x + box.w / 2), GH / 2 - (box.y + box.h / 2), GW, GH); cam.fov = 2 * Math.atan(Math.tan(15 * PI / 180) * k) * 180 / PI; cam.updateProjectionMatrix(); gl.render(garage, cam);
   }
 
   function init(cv) {
@@ -195,5 +203,5 @@ const View = (() => {
   const project = (x, y, h) => { v3.set(X(x), h, Z(y)).project(cam); return [(v3.x + 1) / 2 * GW, (1 - v3.y) / 2 * GH]; };
   const ground = (sx, sy) => { ray.setFromCamera({ x: sx / GW * 2 - 1, y: 1 - sy / GH * 2 }, cam); return ray.ray.intersectPlane(pl, hit) ? { x: hit.x / U + S.W / 2, y: hit.z / U + S.H / 2 } : null; };
   const clear = () => { for (const q of bots.values()) arena.remove(q.r, q.s); bots.clear(); for (const p of P) if (p) p.l = 0; drawArena.x = drawArena.z = undefined; };
-  return { init, size, drawArena, drawGarage, onFx, project, ground, clear, quality: () => q };
+  return { init, size, guests, drawArena, drawGarage, onFx, project, ground, clear, quality: () => q };
 })();
