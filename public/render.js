@@ -174,19 +174,33 @@ const View = (() => {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let gR = null, gA = -1.15, gDrag = 0;
-  /* Compañeros de sala alrededor de tu robot */
-  const crowd = new Map(), SPOT = [[-5.6, -3.4], [5.6, -3.4], [-3.4, -8.5], [3.4, -8.5], [-8.6, -9], [8.6, -9], [0, -12]];
+  /* Escuadrón: tu robot delante y los amigos detrás, en gradas, cada uno en su pedestal */
+  const crowd = new Map(), SPOT = [[-4.5, -4.2, 1.1], [4.5, -4.2, 1.1], [-6.6, -9.5, 3], [6.6, -9.5, 3], [0, -9.5, 3.6], [-3.6, -14.5, 5.8], [3.6, -14.5, 5.8]];
   function others(L, dt) {
-    const seen = new Set(); for (const p of L.slice(0, 7)) { seen.add(p.id); const key = JSON.stringify(p.b); let q = crowd.get(p.id); if (q && q.g.userData.key !== key) { garage.remove(q.g); q.g = null; } if (!q) { const used = [...crowd.values()].map(o => o.s); q = { s: SPOT.findIndex((_, i) => !used.includes(i)) }; if (q.s < 0) q.s = 0; crowd.set(p.id, q); } if (!q.g) { q.g = robot(p.b); garage.add(q.g); } const [x, z] = SPOT[q.s]; q.p = p; q.g.position.set(x, p.ok && !calm ? Math.abs(Math.sin(clock * 4 + q.s)) * .35 : 0, z); q.g.rotation.y = -PI / 2 + x * .06; animate(q.g, dt, 10, false); }
+    const seen = new Set();
+    for (const p of L.slice(0, 7)) {
+      seen.add(p.id); const key = JSON.stringify(p.b); let q = crowd.get(p.id);
+      if (!q) { // entra cayendo sobre su pedestal
+        const used = [...crowd.values()].map(o => o.s), s = Math.max(0, SPOT.findIndex((_, i) => !used.includes(i))), [x, z, h] = SPOT[s], g = grp(garage, x, 0, z);
+        cyl(g, 1.95, 2.15, h, 28, LT, 0, h / 2); q = { s, g, h, t: 0, ring: null, bot: null }; crowd.set(p.id, q);
+      }
+      if (q.col !== p.b.p) { if (q.ring) q.g.remove(q.ring); q.ring = cyl(q.g, 1.75, 1.75, .3, 28, S.COLS[p.b.p], 0, q.h + .1); q.col = p.b.p; }
+      if (q.key !== key) { if (q.bot) q.g.remove(q.bot); q.bot = robot(p.b); q.g.add(q.bot); q.key = key; q.pop = 1; }
+      q.p = p; q.t += dt; q.pop = Math.max(0, q.pop - dt * 4); const k = calm ? 1 : Math.min(1, q.t / .45), sq = calm ? 0 : Math.sin(q.pop * PI) * .09 + (q.t > .45 && q.t < .75 ? Math.sin((q.t - .45) / .3 * PI) * .2 : 0);
+      q.g.position.y = -(1 - k) * (q.h + .4); q.bot.position.y = q.h + .25 + (1 - k * k) * 12 + (p.ok && !calm && q.t > 1 ? Math.max(0, Math.sin(clock * 5 + q.s * 1.7)) * .4 : 0); q.bot.scale.set(1 + sq, 1 - sq, 1 + sq);
+      q.bot.rotation.y = -PI / 2 + q.g.position.x * .05; animate(q.bot, dt, 10, false);
+    }
     for (const [k, q] of crowd) if (!seen.has(k)) { garage.remove(q.g); crowd.delete(k); }
   }
-  const guests = () => [...crowd.values()].map(q => { v3.set(q.g.position.x, 4.1, q.g.position.z).project(cam); return { name: q.p.name, ok: q.p.ok, x: (v3.x + 1) / 2 * GW, y: (1 - v3.y) / 2 * GH }; });
-  function drawGarage(b, dt, box, crew = []) {
-    others(crew, dt);
+  const guests = () => [...crowd.values()].filter(q => q.t > .4).map(q => { v3.set(q.g.position.x, q.h + 4.15, q.g.position.z).project(cam); return { name: q.p.name, ok: q.p.ok, x: (v3.x + 1) / 2 * GW, y: (1 - v3.y) / 2 * GH }; });
+  function drawGarage(b, dt, box, crew = null) {
+    others(crew || [], dt); const n = crowd.size, far = crew ? Math.max(0, ...[...crowd.values()].map(q => q.s)) : 0;
     clock += dt; const key = JSON.stringify(b); if (!gR || gR.userData.key !== key) { if (gR) stage.remove(gR); gR = robot(b); gR.position.y = 1.02; stage.add(gR); drawGarage.pop = 1; }
-    if (!gDrag && !calm) gA += dt * .22; drawGarage.pop = Math.max(0, (drawGarage.pop || 0) - dt * 4); const p = 1 + Math.sin(drawGarage.pop * PI) * .09; gR.scale.set(p, 2 - p, p); stage.rotation.y = gA; animate(gR, dt, 26, false);
+    if (!gDrag && crew) gA += S.angd(gA, -PI / 2 + (calm ? 0 : Math.sin(clock * .8) * .22)) * Math.min(1, dt * 3); else if (!gDrag && !calm) gA += dt * .22; drawGarage.pop = Math.max(0, (drawGarage.pop || 0) - dt * 4); const p = 1 + Math.sin(drawGarage.pop * PI) * .09; gR.scale.set(p, 2 - p, p); stage.rotation.y = gA; animate(gR, dt, 26, false);
     // centra el robot en el hueco que deja el panel
-    cam.fov = 30; const want = crew.length ? Math.max(1.2, 1.6 / (box.w / box.h)) : Math.max(1, .95 / (box.w / box.h)); drawGarage.s = (drawGarage.s || want) + (want - (drawGarage.s || want)) * Math.min(1, dt * 4); const s = drawGarage.s; cam.position.set(0, 5.6 * s, 13.5 * s); cam.lookAt(0, 2.1, 0); const k = GH / box.h; cam.setViewOffset(GW, GH, GW / 2 - (box.x + box.w / 2), GH / 2 - (box.y + box.h / 2), GW, GH); cam.fov = 2 * Math.atan(Math.tan(15 * PI / 180) * k) * 180 / PI; cam.updateProjectionMatrix(); gl.render(garage, cam);
+    const asp = box.w / box.h, [hw, up] = !n ? [3.3, 0] : far < 2 ? [6.6, .5] : far < 5 ? [8, 1.5] : [8, 2.4], ease = Math.min(1, dt * 4), c = drawGarage.c ||= [1, 0];
+    const want = n ? Math.max(1.15 + up * .16, hw / asp / (n > 2 ? 5 : 4.3)) : Math.max(1, .95 / asp); c[0] += (want - c[0]) * ease; c[1] += (up - c[1]) * ease;
+    cam.fov = 30; cam.position.set(0, 5.6 * c[0] + c[1] * .8, 13.5 * c[0]); cam.lookAt(0, 2.1 + c[1], 0); const k = GH / box.h; cam.setViewOffset(GW, GH, GW / 2 - (box.x + box.w / 2), GH / 2 - (box.y + box.h / 2), GW, GH); cam.fov = 2 * Math.atan(Math.tan(15 * PI / 180) * k) * 180 / PI; cam.updateProjectionMatrix(); gl.render(garage, cam);
   }
 
   function init(cv) {
