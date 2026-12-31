@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contratuerca</title>
+<meta name="claude:search" content="Juego multijugador en tiempo real de construir robots. En el taller se arma un robot con chasis, arma, equipo y tres habilidades; luego se pelea en una mesa de trabajo en 3D, en línea o contra robots. Cada habilidad vence a dos y pierde contra dos, y al contrarrestar se roba la habilidad del rival. Arena shooter, battle bots, robot builder.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Dela+Gothic+One&display=swap">
+<style>
+:root{color-scheme:light;--blue:#2450d6;--ink:#17204a;--paper:#fffdf6;--red:#ff4a2b;--yel:#ffc21a;--soft:#e9ebf6;--mut:#525a80}
+*{box-sizing:border-box;min-width:0}html,body{height:100%;margin:0}
+body{background:#c98d52;color:var(--ink);font:500 16px/1.4 Barlow,"Arial Narrow",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+h1,h2,.big{font-family:"Dela Gothic One",Impact,sans-serif;font-weight:400;line-height:1.05;margin:0}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}[hidden]{display:none!important}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}#ov{pointer-events:none}#gl{touch-action:none}
+svg.i{width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<canvas id="gl"></canvas><canvas id="ov"></canvas>
+
+<style>
+#garage{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,440px);grid-template-rows:minmax(0,1fr);pointer-events:none}
+#garage>*{pointer-events:auto}#left{pointer-events:none;padding:22px 24px;display:flex;flex-direction:column;justify-content:space-between}
+#left h1{font-size:clamp(30px,5vw,54px);color:#fff;text-shadow:0 3px 0 var(--ink)}#left p{margin:8px 0 0;max-width:25em;color:#fff;font-weight:600;font-size:17px;text-shadow:0 1px 0 var(--ink),0 0 10px rgba(23,32,74,.7)}
+#spec{display:grid;gap:7px;background:var(--ink);color:#fff;padding:14px 16px;border-radius:12px;width:min(330px,100%)}
+#spec div{display:grid;grid-template-columns:76px 1fr 62px;gap:10px;align-items:center;font-size:15px}#spec i{height:10px;border-radius:5px;background:#3b4679;overflow:hidden;display:block}#spec b{display:block;height:100%;background:var(--yel);border-radius:5px;transition:width .25s}#spec .over b{background:var(--red)}#spec span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#panel{background:var(--paper);display:flex;flex-direction:column;height:100%;box-shadow:-6px 0 0 var(--ink)}
+#tabs{display:flex;background:var(--ink);padding:8px 8px 0;gap:2px}#tabs button{flex:1 1 auto;min-height:44px;padding:0 6px;color:#fff;font-weight:600;font-size:15px;border-radius:9px 9px 0 0}#tabs [aria-selected=true]{background:var(--paper);color:var(--ink)}
+#body{flex:1;overflow-y:auto;padding:16px;display:grid;gap:9px;align-content:start}
+.op{display:grid;grid-template-columns:1fr auto;gap:2px 12px;text-align:left;background:var(--soft);border-radius:11px;padding:11px 14px;min-height:62px;align-items:center}.op b{font-size:18px;font-weight:700}.op span{grid-column:1;font-size:15px;color:var(--mut);line-height:1.3}.op em{grid-row:1/3;grid-column:2;font-style:normal;font-weight:700;font-size:15px;white-space:nowrap}
+.op:hover{background:#dde1f4}.op[aria-pressed=true]{background:var(--blue);color:#fff}.op[aria-pressed=true] span{color:#e3e9ff}
+#body p{margin:0;font-size:15px;color:var(--mut)}#wheel{width:100%;max-width:325px;margin:auto;display:block;overflow:visible}#wheel g.n{cursor:pointer}#wheel text{font:600 13px Barlow,sans-serif;fill:var(--ink);text-anchor:middle}
+#det{background:var(--ink);color:#fff;border-radius:11px;padding:13px 15px;display:grid;gap:7px;font-size:15px}#det b{font-size:18px}#det .w::before,#det .l::before{content:"Vence a ";font-weight:700;color:var(--yel)}#det .l::before{content:"Cae ante ";color:#ff9a85}
+#pal{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}#pal button{aspect-ratio:1;border-radius:14px;border:4px solid var(--paper);box-shadow:0 0 0 2px var(--soft)}#pal [aria-pressed=true]{box-shadow:0 0 0 4px var(--blue)}
+#play{border-top:3px solid var(--ink);padding:13px 16px 15px;display:grid;gap:9px;grid-template-columns:1fr 1fr}
+#play input,#play select{min-height:44px;border:2px solid var(--ink);border-radius:10px;background:#fff;padding:0 11px;width:100%;font-size:16px;-webkit-user-select:text;user-select:text}
+.go{min-height:52px;border-radius:12px;font-weight:700;font-size:18px;padding:0 10px}.go.a{background:var(--red);color:#2b0800;box-shadow:0 4px 0 #a82710}.go.b{background:var(--yel);box-shadow:0 4px 0 #b48300}.go.c{background:var(--ink);color:#fff;min-height:44px;font-size:16px}.go:active{transform:translateY(3px);box-shadow:none}.go:disabled{background:#c9cde0;color:#5b6184;box-shadow:none;cursor:default}
+#net{grid-column:1/-1;font-size:15px;color:var(--mut);min-height:1.4em}#inv{display:flex;gap:8px;grid-column:1/-1;align-items:center}#inv input{flex:1}
+@media(max-width:700px){#garage{grid-template-columns:1fr;grid-template-rows:34% minmax(0,1fr)}#left{padding:12px 16px}#left p{display:none}#left h1{font-size:28px}#spec{width:auto;padding:8px 12px;gap:3px;align-self:stretch}#spec div{font-size:13px;grid-template-columns:62px 1fr 54px}#spec i{height:7px}#panel{box-shadow:0 -5px 0 var(--ink)}#body{padding:12px}#panel:not(.perfil) #play :is(input,select,#inv){display:none}#play{padding:9px 12px 11px;gap:8px}#tabs button{font-size:14px;padding:0 3px}.go{min-height:46px;font-size:16px}}
+@media(max-height:620px) and (min-width:701px){#left p{display:none}#play{gap:6px;padding:8px 14px 10px}.go{min-height:44px}}
+</style>
+<main id="garage">
+  <section id="left"><div><h1>Contratuerca</h1><p>Arma tu robot. Si contrarrestas una habilidad rival, se la arrancas y la usas tú.</p></div>
+    <div id="spec" aria-label="Rendimiento del robot"></div></section>
+  <section id="panel">
+    <div id="tabs" role="tablist"></div><div id="body"></div>
+    <div id="play">
+      <input id="nick" maxlength="14" placeholder="Nombre del robot" aria-label="Nombre del robot" autocomplete="off">
+      <select id="dif" aria-label="Nivel de los robots"><option value="0">Robots: fácil</option><option value="1" selected>Robots: normal</option><option value="2">Robots: difícil</option></select>
+      <button class="go a" id="on" disabled>Jugar en línea</button><button class="go b" id="solo">Contra robots</button>
+      <div id="inv"><input id="code" maxlength="10" placeholder="Código de sala" aria-label="Código de sala" autocomplete="off" autocapitalize="none"><button class="go c" id="enter" disabled>Entrar</button><button class="go c" id="copy">Invitar</button></div>
+      <div id="net" role="status">Buscando conexión…</div>
+    </div>
+  </section>
+</main>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff;font-weight:600}#hud button{pointer-events:auto}
+#rank{position:absolute;left:12px;top:12px;background:rgba(23,32,74,.86);border-radius:11px;padding:8px 12px;display:grid;gap:2px;font-size:15px;min-width:176px}#rank div{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center}#rank i{width:12px;height:12px;border-radius:3px}#rank span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px}#rank .me{color:var(--yel)}#rank b{font-variant-numeric:tabular-nums}
+#time{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--paper);color:var(--ink);border-radius:11px;padding:7px 16px;font-size:24px;text-align:center}#time small{display:block;font:600 13px/1.1 Barlow,sans-serif;color:var(--mut)}
+#top{position:absolute;right:12px;top:12px;display:flex;gap:8px}#top button{background:rgba(23,32,74,.86);color:#fff;border-radius:10px;min-height:44px;padding:0 14px}
+#feed{position:absolute;right:12px;top:66px;display:grid;gap:4px;justify-items:end;font-size:15px}#feed div{background:rgba(23,32,74,.78);border-radius:8px;padding:4px 10px;animation:out .4s 4.2s forwards}@keyframes out{to{opacity:0}}
+#ban{position:absolute;left:50%;top:21%;transform:translateX(-50%) rotate(-2deg);background:var(--yel);color:var(--ink);padding:12px 24px;border-radius:12px;text-align:center;box-shadow:0 6px 0 var(--ink);max-width:min(92vw,560px);animation:pop .22s cubic-bezier(.2,1.7,.4,1)}#ban.bad{background:var(--red);color:#2b0800}#ban .big{font-size:clamp(20px,3.4vw,32px)}#ban p{margin:5px 0 0;font-size:16px}@keyframes pop{from{transform:translateX(-50%) rotate(-8deg) scale(.4)}}
+#dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:grid;gap:9px;justify-items:center;width:min(96vw,470px)}#slots{display:flex;gap:9px}
+.sl{position:relative;width:74px;height:74px;border-radius:14px;background:var(--paper);color:var(--ink);display:grid;place-content:center;justify-items:center;font-size:13px;line-height:1.1;overflow:hidden;box-shadow:0 4px 0 var(--ink);padding:2px}.sl svg.i{width:30px;height:30px}.sl u{position:absolute;left:6px;top:3px;text-decoration:none;font-weight:700}.sl i{position:absolute;inset:auto 0 0;background:rgba(23,32,74,.72);height:0}.sl s{position:absolute;inset:0;display:grid;place-items:center;text-decoration:none;color:#fff;font-size:25px;font-weight:700}
+.sl.now{background:var(--yel);animation:beat .35s infinite alternate}@keyframes beat{to{box-shadow:0 4px 0 var(--ink),0 0 0 6px var(--yel)}}.sl.rob{background:var(--red)}.sl.rob.no{background:rgba(23,32,74,.6);color:#fff;box-shadow:none}
+#life{width:100%;height:26px;background:rgba(23,32,74,.86);border-radius:9px;position:relative;overflow:hidden}#life i{display:block;height:100%;background:var(--red);transition:width .12s}#life b{position:absolute;inset:0;display:grid;place-items:center;font-size:15px;color:#fff;text-shadow:0 1px 2px #000}#xp{width:100%;height:9px;background:rgba(23,32,74,.86);border-radius:5px;overflow:hidden}#xp i{display:block;height:100%;background:var(--yel)}
+#off{display:flex;gap:8px;width:100%}#off button{flex:1;background:var(--ink);color:#fff;border-radius:11px;padding:8px 9px;min-height:58px;font-size:14px;line-height:1.2;text-align:left;box-shadow:inset 0 0 0 2px var(--yel)}#off b{display:block;font-size:16px;color:var(--yel)}
+#dead,#end{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--paper);color:var(--ink);border-radius:16px;padding:20px;width:min(94vw,540px);box-shadow:0 7px 0 var(--ink);pointer-events:auto;max-height:86vh;overflow:auto}#dead h2,#end h2{font-size:26px}#dead p,#end p{margin:7px 0 13px}
+#chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:7px}#chips button{display:flex;gap:8px;align-items:center;background:var(--soft);border-radius:10px;min-height:46px;padding:4px 10px;text-align:left;font-size:15px;line-height:1.1}#chips [aria-pressed=true]{background:var(--blue);color:#fff}#chips small{display:block;font-size:13px;color:#a82710;font-weight:700}#chips [aria-pressed=true] small{color:var(--yel)}
+#end table{width:100%;border-collapse:collapse}#end td,#end th{padding:6px 4px;text-align:right;font-variant-numeric:tabular-nums}#end th{font-size:14px;color:var(--mut)}#end td:first-child,#end th:first-child{text-align:left}#end tr.me{background:var(--yel)}
+#wait{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--paper);color:var(--ink);padding:16px 24px;border-radius:12px}
+#keys{position:absolute;left:12px;bottom:14px;background:rgba(23,32,74,.8);border-radius:10px;padding:9px 13px;font-size:14px;line-height:1.5}.touch #keys{display:none}
+.stick{position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,253,246,.22);box-shadow:inset 0 0 0 3px rgba(255,253,246,.6);bottom:24px;display:none}.stick i{position:absolute;left:34px;top:34px;width:52px;height:52px;border-radius:50%;background:var(--paper)}.touch .stick{display:block}#sl{left:20px}#sr{right:20px}
+.touch #dock{bottom:160px;width:min(92vw,360px)}.touch .sl{width:62px;height:62px;font-size:0}
+@media(max-width:900px){#keys{display:none}}@media(max-width:600px){#rank{font-size:13px;min-width:0;padding:6px 9px;top:64px}#rank span{max-width:84px}#feed{top:64px;font-size:13px;max-width:52vw}#top{right:8px}#time{left:8px;transform:none;padding:5px 12px;font-size:20px}}
+</style>
+<div id="hud" hidden>
+  <div id="rank"></div><div id="time" class="big"></div><div id="top"><button id="mute">Silenciar</button><button id="exit">Salir</button></div><div id="feed"></div>
+  <div id="ban" hidden><div class="big"></div><p></p></div>
+  <div class="stick" id="sl"><i></i></div><div class="stick" id="sr"><i></i></div>
+  <div id="dock"><div id="off" hidden></div><div id="slots"></div><div id="life"><i></i><b></b></div><div id="xp"><i></i></div></div>
+  <div id="keys">WASD mover, ratón apuntar y disparar<br>Q E R habilidades, F la robada<br>1 2 3 elegir mejora</div>
+  <div id="dead" hidden><h2></h2><p>Cambia tus tres habilidades antes de volver.</p><div id="chips"></div></div>
+  <div id="end" hidden><h2></h2><p></p><table></table></div><div id="wait" hidden></div>
+</div>
+<noscript>Este juego necesita JavaScript.</noscript>
+<script src="three.min.js"></script>
+<script src="sim.js"></script><script src="render.js"></script><script src="room-ws.js"></script><script src="net.js"></script><script src="main.js"></script>
+</body></html>
